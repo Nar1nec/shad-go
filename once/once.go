@@ -4,11 +4,13 @@ package once
 
 // Once describes an object that will perform exactly one action.
 type Once struct {
+	ch chan int
+	done chan bool
 }
 
 // New creates Once.
 func New() *Once {
-	return nil
+	return &Once{ch: make(chan int, 1), done: make(chan bool)}
 }
 
 // Do calls the function f if and only if Do is being called for the
@@ -27,5 +29,11 @@ func New() *Once {
 // without calling f.
 //
 func (o *Once) Do(f func()) {
-
+	select {
+		case o.ch <- 1:
+			defer close(o.done)
+			f()
+		default:
+			<-o.done
+	}
 }
