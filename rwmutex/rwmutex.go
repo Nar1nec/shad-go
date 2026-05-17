@@ -13,11 +13,14 @@ package rwmutex
 // available; a blocked Lock call excludes new readers from acquiring the
 // lock.
 type RWMutex struct {
+	rMutex   chan struct{}
+	rCounter chan struct{}
+	rCount   int
 }
 
 // New creates *RWMutex.
 func New() *RWMutex {
-	return nil
+	return &RWMutex{rMutex: make(chan struct{}, 1), rCounter: make(chan struct{}, 1)}
 }
 
 // RLock locks rw for reading.
@@ -26,6 +29,12 @@ func New() *RWMutex {
 // call excludes new readers from acquiring the lock. See the
 // documentation on the RWMutex type.
 func (rw *RWMutex) RLock() {
+	rw.rCounter <- struct{}{}
+	rw.rCount++
+	if rw.rCount == 1 {
+		rw.rMutex <- struct{}{}
+	}
+	<-rw.rCounter
 
 }
 
@@ -34,14 +43,19 @@ func (rw *RWMutex) RLock() {
 // It is a run-time error if rw is not locked for reading
 // on entry to RUnlock.
 func (rw *RWMutex) RUnlock() {
-
+	rw.rCounter <- struct{}{}
+	rw.rCount--
+	if rw.rCount == 0 {
+		<-rw.rMutex
+	}
+	<-rw.rCounter
 }
 
 // Lock locks rw for writing.
 // If the lock is already locked for reading or writing,
 // Lock blocks until the lock is available.
 func (rw *RWMutex) Lock() {
-
+	rw.rMutex <- struct{}{}
 }
 
 // Unlock unlocks rw for writing. It is a run-time error if rw is
@@ -51,5 +65,5 @@ func (rw *RWMutex) Lock() {
 // goroutine. One goroutine may RLock (Lock) a RWMutex and then
 // arrange for another goroutine to RUnlock (Unlock) it.
 func (rw *RWMutex) Unlock() {
-
+	<-rw.rMutex
 }
