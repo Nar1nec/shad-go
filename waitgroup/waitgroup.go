@@ -8,11 +8,15 @@ package waitgroup
 // runs and calls Done when finished. At the same time,
 // Wait can be used to block until all goroutines have finished.
 type WaitGroup struct {
+	counter     int
+	counterChan chan struct{}
+	waitChan    chan struct{}
+	wasWait     bool
 }
 
 // New creates WaitGroup.
 func New() *WaitGroup {
-	return nil
+	return &WaitGroup{counterChan: make(chan struct{}, 1), waitChan: make(chan struct{})}
 }
 
 // Add adds delta, which may be negative, to the WaitGroup counter.
@@ -29,15 +33,32 @@ func New() *WaitGroup {
 // new Add calls must happen after all previous Wait calls have returned.
 // See the WaitGroup example.
 func (wg *WaitGroup) Add(delta int) {
-
+	wg.counter += delta
+	if wg.counter > 0 && wg.wasWait {
+		wg.waitChan = make(chan struct{})
+		wg.wasWait = false
+	}
+	if wg.counter < 0 {
+		panic("negative WaitGroup counter")
+	}
 }
 
 // Done decrements the WaitGroup counter by one.
 func (wg *WaitGroup) Done() {
-
+	wg.counterChan <- struct{}{}
+	wg.counter--
+	if wg.counter < 0 {
+		panic("negative WaitGroup counter")
+	} else if wg.counter == 0 {
+		close(wg.waitChan)
+		wg.wasWait = true
+	}
+	<-wg.counterChan
 }
 
 // Wait blocks until the WaitGroup counter is zero.
 func (wg *WaitGroup) Wait() {
-
+	if wg.counter > 0 {
+		<-wg.waitChan
+	}
 }
