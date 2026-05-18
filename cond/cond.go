@@ -17,11 +17,13 @@ type Locker interface {
 // when calling the Wait method.
 type Cond struct {
 	L Locker
+	queue []chan struct{}
+	lock chan struct{}
 }
 
 // New returns a new Cond with Locker l.
 func New(l Locker) *Cond {
-	return &Cond{L: l}
+	return &Cond{L: l, lock: make(chan struct{}, 1)}
 }
 
 // Wait atomically unlocks c.L and suspends execution
@@ -41,7 +43,13 @@ func New(l Locker) *Cond {
 //    c.L.Unlock()
 //
 func (c *Cond) Wait() {
-
+	ch := make(chan struct{})
+	c.lock <- struct{}{}
+	c.queue = append(c.queue, ch)
+	<- c.lock
+	c.L.Unlock()
+	<- ch
+	c.L.Lock()
 }
 
 // Signal wakes one goroutine waiting on c, if there is any.
@@ -49,7 +57,13 @@ func (c *Cond) Wait() {
 // It is allowed but not required for the caller to hold c.L
 // during the call.
 func (c *Cond) Signal() {
-
+	c.lock <- struct{}{}
+	if len(c.queue) > 0 {
+		ch := c.queue[0]
+		c.queue = c.queue[1:]
+		close(ch)
+	}
+	<- c.lock
 }
 
 // Broadcast wakes all goroutines waiting on c.
@@ -57,5 +71,11 @@ func (c *Cond) Signal() {
 // It is allowed but not required for the caller to hold c.L
 // during the call.
 func (c *Cond) Broadcast() {
-
+	c.lock <- struct{}{}
+	for len(c.queue) > 0 {
+		ch := c.queue[0]
+		c.queue = c.queue[1:]
+		close(ch)
+	}
+	<- c.lock
 }
